@@ -1,0 +1,29 @@
+<!DOCTYPE html><html><head><title>TrustVault</title>
+<style>body{font-family:Arial;max-width:800px;margin:20px auto;padding:20px}input,select,button{padding:8px;margin:5px} .card{border:1px solid #ddd;padding:12px;margin:10px 0;border-radius:8px} .err{color:red}</style></head>
+<body>
+<h1>🔐 TrustVault</h1>
+<div id="auth">
+<input id="email" placeholder="email"><input id="pass" type="password" placeholder="password">
+<button onclick="signup()">Signup</button><button onclick="login()">Login</button>
+<p id="msg" class="err"></p><p id="who"></p>
+</div>
+<div id="app" style="display:none">
+<h3>Upload</h3><input type="file" id="file"><button onclick="doUpload()">Upload</button>
+<h3>My Documents</h3><button onclick="load()">Refresh</button><div id="docs"></div>
+<h3>Audit Log (My)</h3><div id="audit"></div>
+</div>
+<script>
+let token='', myEmail='';
+async function api(u,o={}){o.headers={...(o.headers||{}),Authorization:'Bearer '+token}; const r=await fetch(u,o); const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||'Failed'); return j;}
+async function signup(){try{const d=await (await fetch('/api/signup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:email.value,password:pass.value})})).json(); if(d.token){token=d.token;myEmail=email.value;show()} else msg.innerText=d.error}catch(e){msg.innerText=e.message}}
+async function login(){try{const d=await (await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:email.value,password:pass.value})})).json(); if(d.token){token=d.token;myEmail=email.value;show()} else msg.innerText=d.error}catch(e){msg.innerText=e.message}}
+function show(){auth.style.display='none';app.style.display='block';who.innerText='Logged in: '+myEmail;load()}
+async function doUpload(){const f=file.files[0]; if(!f) return alert('Choose file'); const fd=new FormData(); fd.append('file',f); await api('/api/upload',{method:'POST',body:fd}); alert('Uploaded'); load();}
+async function load(){const d=await api('/api/my-docs'); let h='<h4>Owned</h4>'; d.owned.forEach(x=>{h+=`<div class="card"><b>${x.original_name}</b> (id:${x.id})<br><input id="sh-${x.id}" placeholder="share with email"><select id="pm-${x.id}"><option value="view">view</option><option value="download">download</option></select><button onclick="share(${x.id})">Share</button><button onclick="revoke(${x.id})">Revoke</button><button onclick="viewAudit(${x.id})">Audit</button><button onclick="del(${x.id})">Delete</button><div id="aud-${x.id}"></div></div>`}); h+='<h4>Shared With Me</h4>'; d.shared.forEach(x=>{h+=`<div class="card"><b>${x.original_name}</b> - ${x.permission}<br><button onclick="viewDoc(${x.id})">View</button><button onclick="dlDoc(${x.id})">Download</button></div>`}); docs.innerHTML=h; const a=await api('/api/audit'); audit.innerHTML=a.map(x=>`${x.created_at} - ${x.actor_email} - ${x.action} - doc:${x.document_id} - ${x.details}`).join('<br>');}
+async function share(id){try{await api(`/api/docs/${id}/share`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:document.getElementById('sh-'+id).value, permission:document.getElementById('pm-'+id).value})}); alert('Shared'); load();}catch(e){alert(e.message)}}
+async function revoke(id){const em=prompt('Revoke email:'); if(!em) return; await api(`/api/docs/${id}/revoke`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:em})}); alert('Revoked - immediate'); load();}
+async function del(id){if(!confirm('Delete?')) return; await api(`/api/docs/${id}`,{method:'DELETE'}); load();}
+async function viewDoc(id){try{const r=await fetch(`/api/docs/${id}/view`,{headers:{Authorization:'Bearer '+token}}); if(!r.ok) throw new Error('Access denied'); const b=await r.blob(); window.open(URL.createObjectURL(b));}catch(e){alert(e.message)}}
+async function dlDoc(id){try{const r=await fetch(`/api/docs/${id}/download`,{headers:{Authorization:'Bearer '+token}}); if(!r.ok){const j=await r.json(); throw new Error(j.error)} const b=await r.blob(); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='file'; a.click();}catch(e){alert(e.message)}}
+async function viewAudit(id){const r=await api(`/api/docs/${id}/audit`); document.getElementById('aud-'+id).innerHTML=r.map(x=>`${x.created_at} - ${x.actor_email} - ${x.action}`).join('<br>');}
+</script></body></html>
